@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>AI Viva Examiner</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<h1>AI Viva Examiner</h1>
+
+<div class="card">
+  <button type="button" id="chat-toggle-btn">💬 Chat with AI</button>
+  <div id="chat-box" class="hidden">
+    <div id="chat-messages"></div>
+    <input type="text" id="chat-input" placeholder="Ask anything, or ask for topic ideas...">
+    <button type="button" id="chat-send-btn">Send</button>
+  </div>
+</div>
+
+<div class="card">
+<form action="{{ url_for('start') }}" method="POST" enctype="multipart/form-data">
+  <label>Topic</label>
+  <input type="text" name="topic" placeholder="e.g. Python basics">
+
+  <label>Or upload notes (.txt, .pdf, .jpg, .png)</label>
+  <input type="file" name="file" id="file-input" accept=".txt,.pdf,.jpg,.jpeg,.png">
+  <div id="file-info" class="hidden"><span id="file-name"></span>
+    <button type="button" id="remove-file-btn">✕ Remove</button></div>
+
+  <button type="button" id="camera-btn">📷 Take Photo</button>
+  <div id="camera-box" class="hidden">
+    <video id="camera-video" autoplay playsinline></video>
+    <button type="button" id="capture-btn">Capture</button>
+    <button type="button" id="cancel-camera-btn">Cancel</button>
+    <canvas id="camera-canvas" class="hidden"></canvas>
+  </div>
+
+  <label>Grade / Level</label>
+  <select name="grade_level">
+    <option>Class 6-8 (Middle School)</option>
+    <option>Class 9-10 (Secondary)</option>
+    <option>Class 11-12 (Higher Secondary)</option>
+    <option selected>Undergraduate</option>
+    <option>Postgraduate</option>
+  </select>
+
+  <label>Difficulty</label>
+  <select name="difficulty">
+    <option>Easy</option>
+    <option selected>Medium</option>
+    <option>Hard</option>
+    <option>Mixed (easy, medium, and hard)</option>
+  </select>
+
+  <label>Number of questions</label>
+  <input type="number" name="num_questions" value="5" min="1" max="20">
+  <button type="submit">Start Viva</button>
+</form>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+</div>
+
+<script>
+const fi = document.getElementById("file-input"), info = document.getElementById("file-info"),
+      fn = document.getElementById("file-name"), rm = document.getElementById("remove-file-btn");
+const camBtn = document.getElementById("camera-btn"), camBox = document.getElementById("camera-box"),
+      vid = document.getElementById("camera-video"), cap = document.getElementById("capture-btn"),
+      cancel = document.getElementById("cancel-camera-btn"), canvas = document.getElementById("camera-canvas");
+let stream = null;
+
+fi.onchange = () => {
+  if (fi.files.length) { fn.textContent = "Selected: " + fi.files[0].name; info.classList.remove("hidden"); }
+  else info.classList.add("hidden");
+};
+rm.onclick = () => { fi.value = ""; info.classList.add("hidden"); };
+
+camBtn.onclick = async () => {
+  try { stream = await navigator.mediaDevices.getUserMedia({ video: true }); vid.srcObject = stream; camBox.classList.remove("hidden"); }
+  catch (e) { alert("Camera error: " + e.message); }
+};
+cancel.onclick = stopCam;
+function stopCam() {
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  camBox.classList.add("hidden");
+}
+cap.onclick = () => {
+  canvas.width = vid.videoWidth; canvas.height = vid.videoHeight;
+  canvas.getContext("2d").drawImage(vid, 0, 0);
+  canvas.toBlob((blob) => {
+    const file = new File([blob], "camera-capture.jpg", { type: "image/jpeg" });
+    const dt = new DataTransfer(); dt.items.add(file); fi.files = dt.files;
+    fn.textContent = "Selected: camera-capture.jpg"; info.classList.remove("hidden");
+    stopCam();
+  }, "image/jpeg");
+};
+
+const chatToggleBtn = document.getElementById("chat-toggle-btn");
+const chatBox = document.getElementById("chat-box");
+const chatMessages = document.getElementById("chat-messages");
+const chatInput = document.getElementById("chat-input");
+const chatSendBtn = document.getElementById("chat-send-btn");
+
+function escapeHtml(str) {
+  const div = document.createElement("div");
+  div.textContent = str;
+  return div.innerHTML;
+}
+
+chatToggleBtn.onclick = () => chatBox.classList.toggle("hidden");
+
+async function sendChat() {
+  const message = chatInput.value.trim();
+  if (!message) return;
+
+  chatMessages.innerHTML += `<p><strong>You:</strong> ${escapeHtml(message)}</p>`;
+  chatInput.value = "";
+  chatInput.disabled = true;
+  chatSendBtn.disabled = true;
+
+  const res = await fetch("/api/general_chat", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message })
+  });
+  const result = await res.json();
+
+  const reply = result.reply || result.error || "Something went wrong.";
+  chatMessages.innerHTML += `<p><strong>AI:</strong> ${escapeHtml(reply).replace(/\n/g, "<br>")}</p>`;
+  chatMessages.scrollTop = chatMessages.scrollHeight;
+  chatInput.disabled = false;
+  chatSendBtn.disabled = false;
+  chatInput.focus();
+}
+
+chatSendBtn.onclick = sendChat;
+chatInput.addEventListener("keydown", (e) => { if (e.key === "Enter") sendChat(); });
+</script>
+</body>
+</html>

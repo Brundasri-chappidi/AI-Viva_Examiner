@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Viva Result</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<h1>AI Viva Examiner</h1>
+<div class="card">
+  <div id="final-score">Total Score: {{ total_score }} / {{ max_score }}</div>
+  {% for item in history %}
+  <div class="result-item">
+    <strong>Q{{ loop.index }}:</strong> {{ item.question }}<br>
+    <em>Your answer:</em><br>{{ item.answer_html }}<br>
+    <span class="score-badge">{{ item.score }}/10</span>
+    <p>{{ item.feedback }}</p>
+  </div>
+  {% endfor %}
+  <a href="{{ url_for('restart') }}"><button>Start New Viva</button></a>
+</div>
+<script>
+  const u = new SpeechSynthesisUtterance(`Viva complete. Your total score is {{ total_score }} out of {{ max_score }}.`);
+  window.speechSynthesis.speak(u);
+</script>
+</body>
+</html>

@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Viva in Progress</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+
+<h1>AI Viva Examiner</h1>
+
+<div class="card">
+  <div class="progress">Question {{ question_number }} of {{ total_questions }}</div>
+  <div id="question-box">{{ question }}</div>
+
+  <button id="listen-btn">🎤 Answer by Voice</button>
+  <div id="transcript"></div>
+
+  <button id="doubt-toggle-btn" type="button">❓ Ask a Doubt</button>
+  <div id="doubt-box" class="hidden">
+    <div id="doubt-messages"></div>
+    <input type="text" id="doubt-input" placeholder="Ask about this question...">
+    <button id="doubt-send-btn" type="button">Send</button>
+  </div>
+
+  <label>Or type your answer (press Enter for a new line, Ctrl+Enter to submit)</label>
+  <textarea id="text-answer" rows="4" placeholder="Type your answer here... press Enter for a new line"></textarea>
+  <button id="submit-text-btn">Submit Typed Answer</button>
+  <button id="skip-btn">🤷 I Don't Know — Skip &amp; Show Answer</button>
+
+  <div id="feedback" class="hidden"></div>
+  <button id="improve-btn" class="hidden">💡 How can I improve?</button>
+  <div id="improve-box" class="hidden"></div>
+  <button id="retry-btn" class="hidden">🔄 Try Again</button>
+  <button id="next-btn" class="hidden">Next Question</button>
+</div>
+
+<script>
+const q = {{ question | tojson }};
+const listenBtn = document.getElementById("listen-btn");
+const nextBtn = document.getElementById("next-btn");
+const retryBtn = document.getElementById("retry-btn");
+const transcriptBox = document.getElementById("transcript");
+const feedbackBox = document.getElementById("feedback");
+const textInput = document.getElementById("text-answer");
+const submitTextBtn = document.getElementById("submit-text-btn");
+const skipBtn = document.getElementById("skip-btn");
+const improveBtn = document.getElementById("improve-btn");
+const improveBox = document.getElementById("improve-box");
+const doubtToggleBtn = document.getElementById("doubt-toggle-btn");
+const doubtBox = document.getElementById("doubt-box");
+const doubtMessages = document.getElementById("doubt-messages");
+const doubtInput = document.getElementById("doubt-input");
+const doubtSendBtn = document.getElementById("doubt-send-btn");
+
+const speak = (text) => window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+window.addEventListener("load", () => speak(q));
+
+function escapeHtml(str) {
+  const div = document.createElement("div");
+  div.textContent = str;
+  return div.innerHTML;
+}
+
+function formatAnswerLines(text) {
+  const trimmed = text.trim();
+  let lines;
+  if (trimmed.includes("\n")) {
+    lines = trimmed.split("\n").map(l => l.trim()).filter(Boolean);
+  } else {
+    const sentences = trimmed.match(/[^.!?]+[.!?]*/g);
+    lines = sentences ? sentences.map(s => s.trim()).filter(Boolean) : [trimmed];
+  }
+  return lines.map(escapeHtml).join("<br>");
+}
+
+function startListening() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return alert("Voice not supported. Try Chrome, or type your answer.");
+
+  const rec = new SR();
+  rec.lang = "en-US";
+  listenBtn.disabled = true;
+  transcriptBox.textContent = "Listening...";
+  rec.start();
+
+  rec.onresult = (e) => {
+    const answer = e.results[0][0].transcript;
+    transcriptBox.innerHTML = "<strong>You said:</strong><br>" + formatAnswerLines(answer);
+    submitAnswer(answer);
+  };
+  rec.onerror = () => { transcriptBox.textContent = "Could not hear you. Try again."; listenBtn.disabled = false; };
+  rec.onend = () => listenBtn.disabled = false;
+}
+
+async function submitAnswer(answer) {
+  listenBtn.disabled = true;
+  submitTextBtn.disabled = true;
+
+  const res = await fetch("/api/evaluate", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ answer })
+  });
+  const result = await res.json();
+
+  feedbackBox.classList.remove("hidden");
+  feedbackBox.innerHTML = `<span class="score-badge">${result.score}/10</span><br>${result.feedback}`;
+  speak(`Score: ${result.score} out of 10. ${result.feedback}`);
+
+  nextBtn.classList.remove("hidden");
+  retryBtn.classList.remove("hidden");
+  improveBtn.classList.remove("hidden");
+  listenBtn.classList.add("hidden");
+  textInput.classList.add("hidden");
+  submitTextBtn.classList.add("hidden");
+  skipBtn.classList.add("hidden");
+}
+
+nextBtn.onclick = async () => {
+  const res = await fetch("/viva/next", { method: "POST" });
+  window.location.href = (await res.json()).redirect;
+};
+
+retryBtn.onclick = async () => {
+  await fetch("/api/retry", { method: "POST" });
+  feedbackBox.classList.add("hidden");
+  improveBtn.classList.add("hidden");
+  improveBtn.disabled = false;
+  improveBox.classList.add("hidden");
+  retryBtn.classList.add("hidden");
+  nextBtn.classList.add("hidden");
+  transcriptBox.textContent = "";
+  textInput.value = "";
+  listenBtn.classList.remove("hidden");
+  listenBtn.disabled = false;
+  textInput.classList.remove("hidden");
+  submitTextBtn.classList.remove("hidden");
+  submitTextBtn.disabled = false;
+  skipBtn.classList.remove("hidden");
+  skipBtn.disabled = false;
+};
+
+listenBtn.onclick = startListening;
+
+doubtToggleBtn.onclick = () => doubtBox.classList.toggle("hidden");
+
+async function sendDoubt() {
+  const message = doubtInput.value.trim();
+  if (!message) return;
+
+  doubtMessages.innerHTML += `<p><strong>You:</strong> ${escapeHtml(message)}</p>`;
+  doubtInput.value = "";
+  doubtInput.disabled = true;
+  doubtSendBtn.disabled = true;
+
+  const res = await fetch("/api/chat", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message })
+  });
+  const result = await res.json();
+
+  const reply = result.reply || result.error || "Something went wrong.";
+  doubtMessages.innerHTML += `<p><strong>Tutor:</strong> ${escapeHtml(reply).replace(/\n/g, "<br>")}</p>`;
+  doubtMessages.scrollTop = doubtMessages.scrollHeight;
+  doubtInput.disabled = false;
+  doubtSendBtn.disabled = false;
+  doubtInput.focus();
+}
+
+doubtSendBtn.onclick = sendDoubt;
+doubtInput.addEventListener("keydown", (e) => { if (e.key === "Enter") sendDoubt(); });
+
+improveBtn.onclick = async () => {
+  improveBtn.disabled = true;
+  const res = await fetch("/api/improve", { method: "POST" });
+  const result = await res.json();
+  improveBox.classList.remove("hidden");
+  improveBox.innerHTML = `<strong>How to improve:</strong><br>${result.tip.replace(/\n/g, "<br>")}`;
+  speak(result.tip);
+};
+
+skipBtn.onclick = async () => {
+  listenBtn.disabled = true;
+  submitTextBtn.disabled = true;
+  skipBtn.disabled = true;
+  transcriptBox.textContent = "You skipped this question.";
+
+  const res = await fetch("/api/skip", { method: "POST" });
+  const result = await res.json();
+
+  feedbackBox.classList.remove("hidden");
+  feedbackBox.innerHTML = `<span class="score-badge">0/10</span><br><strong>Correct answer:</strong><br>${result.feedback.replace(/\n/g, "<br>")}`;
+  speak(`Here is the correct answer. ${result.feedback}`);
+
+  nextBtn.classList.remove("hidden");
+  retryBtn.classList.remove("hidden");
+  improveBtn.classList.add("hidden");
+  listenBtn.classList.add("hidden");
+  textInput.classList.add("hidden");
+  submitTextBtn.classList.add("hidden");
+  skipBtn.classList.add("hidden");
+};
+
+submitTextBtn.onclick = () => {
+  const answer = textInput.value.trim();
+  if (!answer) return alert("Please type an answer first.");
+  transcriptBox.innerHTML = "<strong>You typed:</strong><br>" + formatAnswerLines(answer);
+  submitAnswer(answer);
+};
+
+textInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) submitTextBtn.click();
+});
+</script>
+
+</body>
+</html>
