@@ -7,16 +7,6 @@
 </head>
 <body>
 <h1>AI Viva Examiner</h1>
-
-<div class="card">
-  <button type="button" id="chat-toggle-btn">💬 Chat with AI</button>
-  <div id="chat-box" class="hidden">
-    <div id="chat-messages"></div>
-    <input type="text" id="chat-input" placeholder="Ask anything, or ask for topic ideas...">
-    <button type="button" id="chat-send-btn">Send</button>
-  </div>
-</div>
-
 <div class="card">
 <form action="{{ url_for('start') }}" method="POST" enctype="multipart/form-data">
   <label>Topic</label>
@@ -92,46 +82,45 @@ cap.onclick = () => {
     stopCam();
   }, "image/jpeg");
 };
+</script>
 
-const chatToggleBtn = document.getElementById("chat-toggle-btn");
+<div id="chat-widget">
+  <button id="chat-toggle-btn">💬 Ask AI</button>
+  <div id="chat-box" class="hidden">
+    <div id="chat-messages"></div>
+    <input type="text" id="chat-input" placeholder="Ask anything...">
+    <button id="chat-send-btn">Send</button>
+  </div>
+</div>
+<script>
+const chatToggle = document.getElementById("chat-toggle-btn");
 const chatBox = document.getElementById("chat-box");
 const chatMessages = document.getElementById("chat-messages");
 const chatInput = document.getElementById("chat-input");
-const chatSendBtn = document.getElementById("chat-send-btn");
+const chatSend = document.getElementById("chat-send-btn");
 
-function escapeHtml(str) {
-  const div = document.createElement("div");
-  div.textContent = str;
-  return div.innerHTML;
-}
-
-chatToggleBtn.onclick = () => chatBox.classList.toggle("hidden");
+chatToggle.onclick = () => chatBox.classList.toggle("hidden");
 
 async function sendChat() {
-  const message = chatInput.value.trim();
-  if (!message) return;
-
-  chatMessages.innerHTML += `<p><strong>You:</strong> ${escapeHtml(message)}</p>`;
+  const msg = chatInput.value.trim();
+  if (!msg) return;
+  chatMessages.innerHTML += `<div class="chat-msg user">${msg}</div>`;
   chatInput.value = "";
-  chatInput.disabled = true;
-  chatSendBtn.disabled = true;
+  chatMessages.innerHTML += `<div class="chat-msg ai" id="chat-loading">Thinking...</div>`;
+  chatMessages.scrollTop = chatMessages.scrollHeight;
 
-  const res = await fetch("/api/general_chat", {
+  const res = await fetch("/api/chat", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ message })
+    body: JSON.stringify({ message: msg })
   });
   const result = await res.json();
-
-  const reply = result.reply || result.error || "Something went wrong.";
-  chatMessages.innerHTML += `<p><strong>AI:</strong> ${escapeHtml(reply).replace(/\n/g, "<br>")}</p>`;
+  document.getElementById("chat-loading").outerHTML = `<div class="chat-msg ai">${result.reply}</div>`;
   chatMessages.scrollTop = chatMessages.scrollHeight;
-  chatInput.disabled = false;
-  chatSendBtn.disabled = false;
-  chatInput.focus();
 }
 
-chatSendBtn.onclick = sendChat;
+chatSend.onclick = sendChat;
 chatInput.addEventListener("keydown", (e) => { if (e.key === "Enter") sendChat(); });
 </script>
+
 </body>
 </html>

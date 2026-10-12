@@ -1,30 +1,24 @@
 import os
-import re
 from flask import Flask, render_template, request, jsonify, redirect, url_for, session
-from markupsafe import Markup, escape
 from werkzeug.utils import secure_filename
 from questions import get_questions_from_topic, get_questions_from_document
 from evaluator import evaluate_answer, get_correct_answer, get_improvement_tip, answer_doubt, general_chat
 
+import re
+from markupsafe import Markup, escape
+
+
+def format_lines(text):
+    """Split text into sentences, one per line, safely escaped for HTML."""
+    if not text:
+        return text
+    parts = re.split(r'(?<=[.!?])\s+', text.strip())
+    return Markup("<br>".join(str(escape(p)) for p in parts if p))
+
+
 app = Flask(__name__)
 app.secret_key = "dev-secret-key-change-this"
 os.makedirs("uploads", exist_ok=True)
-
-
-def format_answer_html(text):
-    """Break a raw answer string into one line per typed line (or per sentence), safely escaped."""
-    if not text or not text.strip():
-        return Markup("(no answer given)")
-    text = text.strip()
-    if "\n" in text:
-        lines = [line.strip() for line in text.split("\n") if line.strip()]
-    else:
-        lines = re.findall(r'[^.!?]+[.!?]*', text)
-        lines = [s.strip() for s in lines if s.strip()]
-        if not lines:
-            lines = [text]
-    escaped_lines = [str(escape(line)) for line in lines]
-    return Markup("<br>".join(escaped_lines))
 
 
 @app.route("/")
@@ -85,6 +79,30 @@ def api_evaluate():
     return jsonify(result)
 
 
+@app.route("/api/doubt", methods=["POST"])
+def api_doubt():
+    data = request.get_json()
+    doubt = data.get("doubt", "").strip()
+    questions = session.get("questions", [])
+    i = session.get("current_index", 0)
+    if not doubt or i >= len(questions):
+        return jsonify({"error": "Missing doubt or no active question"}), 400
+
+    answer = answer_doubt(questions[i], doubt)
+    return jsonify({"answer": answer})
+
+
+@app.route("/api/chat", methods=["POST"])
+def api_chat():
+    data = request.get_json()
+    message = data.get("message", "").strip()
+    if not message:
+        return jsonify({"error": "Message is required"}), 400
+
+    reply = general_chat(message)
+    return jsonify({"reply": reply})
+
+
 @app.route("/api/improve", methods=["POST"])
 def api_improve():
     history = session.get("history", [])
@@ -94,37 +112,6 @@ def api_improve():
     last = history[-1]
     tip = get_improvement_tip(last["question"], last["answer"], last["score"])
     return jsonify({"tip": tip})
-
-
-@app.route("/api/chat", methods=["POST"])
-def api_chat():
-    message = request.get_json().get("message", "").strip()
-    questions = session.get("questions", [])
-    i = session.get("current_index", 0)
-
-    if not message:
-        return jsonify({"error": "No message provided"}), 400
-    if i >= len(questions):
-        return jsonify({"error": "No active question"}), 400
-
-    reply = answer_doubt(questions[i], message)
-    return jsonify({"reply": reply})
-
-
-@app.route("/api/general_chat", methods=["POST"])
-def api_general_chat():
-    message = request.get_json().get("message", "").strip()
-    if not message:
-        return jsonify({"error": "No message provided"}), 400
-
-    chat_history = session.get("chat_history", [])
-    reply = general_chat(message, chat_history)
-
-    chat_history.append({"role": "user", "content": message})
-    chat_history.append({"role": "assistant", "content": reply})
-    session["chat_history"] = chat_history[-10:]  # keep last 5 exchanges
-
-    return jsonify({"reply": reply})
 
 
 @app.route("/api/skip", methods=["POST"])
@@ -167,13 +154,10 @@ def viva_next():
 @app.route("/result")
 def result():
     history = session.get("history", [])
-    display_history = []
     for item in history:
-        item_copy = dict(item)
-        item_copy["answer_html"] = format_answer_html(item.get("answer", ""))
-        display_history.append(item_copy)
+        item["answer_display"] = format_lines(item["answer"]) if item["answer"] != "(skipped)" else item["answer"]
 
-    return render_template("result.html", history=display_history,
+    return render_template("result.html", history=history,
                             total_score=session.get("total_score", 0),
                             max_score=session.get("max_score", 0))
 

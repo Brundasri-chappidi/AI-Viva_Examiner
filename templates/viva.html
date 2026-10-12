@@ -16,17 +16,15 @@
   <button id="listen-btn">🎤 Answer by Voice</button>
   <div id="transcript"></div>
 
-  <button id="doubt-toggle-btn" type="button">❓ Ask a Doubt</button>
-  <div id="doubt-box" class="hidden">
-    <div id="doubt-messages"></div>
-    <input type="text" id="doubt-input" placeholder="Ask about this question...">
-    <button id="doubt-send-btn" type="button">Send</button>
-  </div>
-
-  <label>Or type your answer (press Enter for a new line, Ctrl+Enter to submit)</label>
-  <textarea id="text-answer" rows="4" placeholder="Type your answer here... press Enter for a new line"></textarea>
+  <label>Or type your answer</label>
+  <input type="text" id="text-answer" placeholder="Type your answer here...">
   <button id="submit-text-btn">Submit Typed Answer</button>
   <button id="skip-btn">🤷 I Don't Know — Skip &amp; Show Answer</button>
+
+  <label>Have a doubt about this question?</label>
+  <input type="text" id="doubt-input" placeholder="Ask a doubt (won't affect your score)...">
+  <button id="ask-doubt-btn">Ask Doubt</button>
+  <div id="doubt-answer" class="hidden"></div>
 
   <div id="feedback" class="hidden"></div>
   <button id="improve-btn" class="hidden">💡 How can I improve?</button>
@@ -47,31 +45,32 @@ const submitTextBtn = document.getElementById("submit-text-btn");
 const skipBtn = document.getElementById("skip-btn");
 const improveBtn = document.getElementById("improve-btn");
 const improveBox = document.getElementById("improve-box");
-const doubtToggleBtn = document.getElementById("doubt-toggle-btn");
-const doubtBox = document.getElementById("doubt-box");
-const doubtMessages = document.getElementById("doubt-messages");
 const doubtInput = document.getElementById("doubt-input");
-const doubtSendBtn = document.getElementById("doubt-send-btn");
+const askDoubtBtn = document.getElementById("ask-doubt-btn");
+const doubtAnswer = document.getElementById("doubt-answer");
+
+askDoubtBtn.onclick = async () => {
+  const doubt = doubtInput.value.trim();
+  if (!doubt) return alert("Type your doubt first.");
+  askDoubtBtn.disabled = true;
+  doubtAnswer.classList.remove("hidden");
+  doubtAnswer.textContent = "Thinking...";
+
+  const res = await fetch("/api/doubt", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ doubt })
+  });
+  const result = await res.json();
+  doubtAnswer.innerHTML = "<strong>Answer:</strong><br>" + toLines(result.answer);
+  speak(result.answer);
+  askDoubtBtn.disabled = false;
+};
 
 const speak = (text) => window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
 window.addEventListener("load", () => speak(q));
 
-function escapeHtml(str) {
-  const div = document.createElement("div");
-  div.textContent = str;
-  return div.innerHTML;
-}
-
-function formatAnswerLines(text) {
-  const trimmed = text.trim();
-  let lines;
-  if (trimmed.includes("\n")) {
-    lines = trimmed.split("\n").map(l => l.trim()).filter(Boolean);
-  } else {
-    const sentences = trimmed.match(/[^.!?]+[.!?]*/g);
-    lines = sentences ? sentences.map(s => s.trim()).filter(Boolean) : [trimmed];
-  }
-  return lines.map(escapeHtml).join("<br>");
+function toLines(text) {
+  return text.split(/(?<=[.!?])\s+/).join("<br>");
 }
 
 function startListening() {
@@ -86,7 +85,7 @@ function startListening() {
 
   rec.onresult = (e) => {
     const answer = e.results[0][0].transcript;
-    transcriptBox.innerHTML = "<strong>You said:</strong><br>" + formatAnswerLines(answer);
+    transcriptBox.innerHTML = "You said:<br>" + toLines(answer);
     submitAnswer(answer);
   };
   rec.onerror = () => { transcriptBox.textContent = "Could not hear you. Try again."; listenBtn.disabled = false; };
@@ -142,34 +141,6 @@ retryBtn.onclick = async () => {
 
 listenBtn.onclick = startListening;
 
-doubtToggleBtn.onclick = () => doubtBox.classList.toggle("hidden");
-
-async function sendDoubt() {
-  const message = doubtInput.value.trim();
-  if (!message) return;
-
-  doubtMessages.innerHTML += `<p><strong>You:</strong> ${escapeHtml(message)}</p>`;
-  doubtInput.value = "";
-  doubtInput.disabled = true;
-  doubtSendBtn.disabled = true;
-
-  const res = await fetch("/api/chat", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ message })
-  });
-  const result = await res.json();
-
-  const reply = result.reply || result.error || "Something went wrong.";
-  doubtMessages.innerHTML += `<p><strong>Tutor:</strong> ${escapeHtml(reply).replace(/\n/g, "<br>")}</p>`;
-  doubtMessages.scrollTop = doubtMessages.scrollHeight;
-  doubtInput.disabled = false;
-  doubtSendBtn.disabled = false;
-  doubtInput.focus();
-}
-
-doubtSendBtn.onclick = sendDoubt;
-doubtInput.addEventListener("keydown", (e) => { if (e.key === "Enter") sendDoubt(); });
-
 improveBtn.onclick = async () => {
   improveBtn.disabled = true;
   const res = await fetch("/api/improve", { method: "POST" });
@@ -204,13 +175,49 @@ skipBtn.onclick = async () => {
 submitTextBtn.onclick = () => {
   const answer = textInput.value.trim();
   if (!answer) return alert("Please type an answer first.");
-  transcriptBox.innerHTML = "<strong>You typed:</strong><br>" + formatAnswerLines(answer);
+  transcriptBox.innerHTML = "You typed:<br>" + toLines(answer);
   submitAnswer(answer);
 };
 
-textInput.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) submitTextBtn.click();
-});
+textInput.addEventListener("keydown", (e) => { if (e.key === "Enter") submitTextBtn.click(); });
+</script>
+
+<div id="chat-widget">
+  <button id="chat-toggle-btn">💬 Ask AI</button>
+  <div id="chat-box" class="hidden">
+    <div id="chat-messages"></div>
+    <input type="text" id="chat-input" placeholder="Ask anything...">
+    <button id="chat-send-btn">Send</button>
+  </div>
+</div>
+<script>
+const chatToggle = document.getElementById("chat-toggle-btn");
+const chatBox = document.getElementById("chat-box");
+const chatMessages = document.getElementById("chat-messages");
+const chatInput = document.getElementById("chat-input");
+const chatSend = document.getElementById("chat-send-btn");
+
+chatToggle.onclick = () => chatBox.classList.toggle("hidden");
+
+async function sendChat() {
+  const msg = chatInput.value.trim();
+  if (!msg) return;
+  chatMessages.innerHTML += `<div class="chat-msg user">${msg}</div>`;
+  chatInput.value = "";
+  chatMessages.innerHTML += `<div class="chat-msg ai" id="chat-loading">Thinking...</div>`;
+  chatMessages.scrollTop = chatMessages.scrollHeight;
+
+  const res = await fetch("/api/chat", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message: msg })
+  });
+  const result = await res.json();
+  document.getElementById("chat-loading").outerHTML = `<div class="chat-msg ai">${result.reply}</div>`;
+  chatMessages.scrollTop = chatMessages.scrollHeight;
+}
+
+chatSend.onclick = sendChat;
+chatInput.addEventListener("keydown", (e) => { if (e.key === "Enter") sendChat(); });
 </script>
 
 </body>
